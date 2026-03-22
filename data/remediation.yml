@@ -1,0 +1,159 @@
+# Angalizi Remediation Database
+# Maps CVEs and services to actionable fix steps
+
+cves:
+  CVE-2024-6387:
+    title: "regreSSHion — OpenSSH Remote Code Execution"
+    effort: quick_win
+    steps:
+      - "Update OpenSSH to 9.8p1 or later: sudo apt update && sudo apt upgrade openssh-server"
+      - "Set LoginGraceTime to 0 in /etc/ssh/sshd_config to mitigate"
+      - "Restart SSH: sudo systemctl restart sshd"
+      - "Verify version: ssh -V"
+
+  CVE-2025-26465:
+    title: "OpenSSH VerifyHostKeyDNS Bypass"
+    effort: moderate
+    steps:
+      - "Update OpenSSH to latest version"
+      - "Set VerifyHostKeyDNS to 'no' in /etc/ssh/ssh_config"
+      - "Verify SSHFP DNS records are properly configured"
+
+  CVE-2024-0567:
+    title: "GnuTLS Certificate Verification Bypass"
+    effort: quick_win
+    steps:
+      - "Update GnuTLS: sudo apt update && sudo apt upgrade libgnutls30"
+      - "Verify version: gnutls-cli --version"
+
+  CVE-2023-44487:
+    title: "HTTP/2 Rapid Reset Attack"
+    effort: moderate
+    steps:
+      - "Update web server to latest version"
+      - "For nginx: limit concurrent streams with http2_max_concurrent_streams 100"
+      - "For Apache: update mod_http2 and set H2MaxSessionStreams"
+      - "Consider rate limiting at load balancer level"
+
+  CVE-2023-25690:
+    title: "Apache HTTP Request Smuggling"
+    effort: quick_win
+    steps:
+      - "Update Apache to 2.4.56 or later"
+      - "Review RewriteRule directives for unsafe patterns"
+      - "Restart: sudo systemctl restart apache2"
+
+  CVE-2023-5678:
+    title: "OpenSSL Excessive Time in DH Key Generation"
+    effort: quick_win
+    steps:
+      - "Update OpenSSL: sudo apt update && sudo apt upgrade openssl"
+      - "Verify: openssl version"
+
+  CVE-2021-44228:
+    title: "Log4Shell — Apache Log4j RCE"
+    effort: quick_win
+    steps:
+      - "Update Log4j to 2.17.1 or later"
+      - "If unable to update, set log4j2.formatMsgNoLookups=true"
+      - "Remove JndiLookup class: zip -q -d log4j-core-*.jar org/apache/logging/log4j/core/lookup/JndiLookup.class"
+      - "Scan for vulnerable instances: find / -name 'log4j-core-*.jar' 2>/dev/null"
+
+services:
+  openssh:
+    title: "OpenSSH Hardening"
+    effort: moderate
+    steps:
+      - "Disable root login: set PermitRootLogin no in /etc/ssh/sshd_config"
+      - "Use key-based authentication only: set PasswordAuthentication no"
+      - "Limit SSH access: set AllowUsers or AllowGroups"
+      - "Change default port if appropriate"
+      - "Enable fail2ban: sudo apt install fail2ban"
+      - "Restart: sudo systemctl restart sshd"
+
+  apache:
+    title: "Apache HTTP Server Hardening"
+    effort: moderate
+    steps:
+      - "Update to latest version: sudo apt update && sudo apt upgrade apache2"
+      - "Disable unnecessary modules: sudo a2dismod status info"
+      - "Hide server version: set ServerTokens Prod and ServerSignature Off"
+      - "Enable security headers: X-Content-Type-Options, X-Frame-Options, CSP"
+      - "Enable mod_security WAF if not already active"
+      - "Disable directory listing: Options -Indexes"
+
+  nginx:
+    title: "Nginx Hardening"
+    effort: moderate
+    steps:
+      - "Update to latest version: sudo apt update && sudo apt upgrade nginx"
+      - "Hide version: set server_tokens off in nginx.conf"
+      - "Add security headers in server block"
+      - "Limit request body size: client_max_body_size 10m"
+      - "Enable rate limiting: limit_req_zone and limit_req"
+      - "Disable unused HTTP methods"
+
+  mysql:
+    title: "MySQL/MariaDB Hardening"
+    effort: moderate
+    steps:
+      - "Run mysql_secure_installation"
+      - "Update to latest version"
+      - "Disable remote root login"
+      - "Remove anonymous users and test database"
+      - "Use strong passwords and limit user privileges"
+      - "Enable audit logging"
+      - "Bind to 127.0.0.1 if remote access not needed: bind-address = 127.0.0.1"
+
+  postgresql:
+    title: "PostgreSQL Hardening"
+    effort: moderate
+    steps:
+      - "Update to latest version"
+      - "Configure pg_hba.conf to restrict access"
+      - "Use SSL for connections: ssl = on in postgresql.conf"
+      - "Set strong passwords for all roles"
+      - "Limit listen_addresses to required interfaces"
+      - "Enable logging: log_connections = on, log_disconnections = on"
+
+  ftp:
+    title: "FTP Service — Consider Replacement"
+    effort: architecture
+    steps:
+      - "Replace FTP with SFTP (SSH-based) where possible"
+      - "If FTP required, use vsftpd with TLS (FTPS)"
+      - "Disable anonymous access: anonymous_enable=NO"
+      - "Chroot users to home directories: chroot_local_user=YES"
+      - "Limit user access with userlist"
+
+  dns:
+    title: "DNS Service Hardening"
+    effort: moderate
+    steps:
+      - "Update DNS server to latest version"
+      - "Restrict zone transfers: allow-transfer { none; };"
+      - "Enable DNSSEC if not already active"
+      - "Limit recursion to trusted networks"
+      - "Enable response rate limiting"
+
+  rdp:
+    title: "RDP Hardening"
+    effort: moderate
+    steps:
+      - "Enable Network Level Authentication (NLA)"
+      - "Use strong passwords and account lockout policies"
+      - "Restrict RDP access via firewall to specific IPs"
+      - "Use an RDP gateway for external access"
+      - "Enable TLS encryption for RDP sessions"
+      - "Consider disabling if not actively needed"
+
+  smb:
+    title: "SMB Service — Restrict or Disable"
+    effort: architecture
+    steps:
+      - "Disable SMBv1: set min protocol = SMB2 in smb.conf"
+      - "Restrict access to specific subnets: hosts allow = 192.168.100.0/24"
+      - "Require SMB signing: server signing = mandatory"
+      - "Use firewall to block ports 445/139 from untrusted networks"
+      - "Regularly audit shared folders and permissions"
+      - "Consider disabling if not actively needed"

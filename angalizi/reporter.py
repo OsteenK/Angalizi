@@ -1,16 +1,19 @@
-"""Rich terminal output and JSON export."""
+"""Rich terminal output, JSON export, and HTML report generation."""
 
 import json
 from dataclasses import asdict
+from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 
+from jinja2 import Environment, FileSystemLoader
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
 from . import __version__
 from .models import Host, PortState, ScanResult, Severity
+from .remediation import load_remediation_db, find_remediation
 
 console = Console()
 
@@ -155,3 +158,106 @@ def export_json(result: ScanResult, output_path: str):
         json.dump(data, f, indent=2, default=_serialize)
 
     console.print(f"\n[green]Results exported to:[/green] {path.resolve()}")
+
+
+def export_html(result: ScanResult, output_path: str):
+    """Export scan results as a self-contained HTML report."""
+    template_dir = Path(__file__).parent / "templates"
+    env = Environment(loader=FileSystemLoader(str(template_dir)), autoescape=True)
+    template = env.get_template("report.html")
+
+    # Prepare result dict for template (serialize enums to strings)
+    result_dict = json.loads(json.dumps(asdict(result), default=_serialize))
+
+    # Add max_severity helper to each port
+    for host in result_dict.get("hosts", []):
+        for port in host.get("ports", []):
+            if port.get("vulnerabilities"):
+                max_cvss = max(v.get("cvss", 0) for v in port["vulnerabilities"])
+                port["max_severity"] = Severity.from_cvss(max_cvss).value
+            else:
+                port["max_severity"] = "info"
+
+    # Collect all vulns for the flat vuln table
+    all_vulns = []
+    for host in result_dict.get("hosts", []):
+        for port in host.get("ports", []):
+            for vuln in port.get("vulnerabilities", []):
+                all_vulns.append({
+                    "cve_id": vuln["cve_id"],
+                    "cvss": vuln.get("cvss", 0.0),
+                    "severity": Severity.from_cvss(vuln.get("cvss", 0.0)).value,
+                    "description": vuln.get("description", ""),
+                    "url": vuln.get("url", ""),
+                    "port_info": f"{port['number']}/{port['protocol']} ({port.get('service', '')})",
+                })
+    all_vulns.sort(key=lambda v: v["cvss"], reverse=True)
+
+    # Build remediation entries for template
+    db = load_remediation_db()
+    quick_wins, moderate, architecture = [], [], []
+    seen_cve, seen_service = set(), set()
+
+    for host in result.hosts:
+        for port in host.ports:
+            if port.vulnerabilities:
+                for vuln in port.vulnerabilities:
+                    key = (vuln.cve_id, port.number)
+                    if key in seen_cve:
+                        continue
+                    seen_cve.add(key)
+                    fix = find_remediation(port, vuln, db)
+                    if fix:
+                        cve_db = db.get("cves", {})
+                        if vuln.cve_id in cve_db:
+                            entry = {
+                                "title": fix.get("title", vuln.cve_id),
+                                "cvss": vuln.cvss,
+                                "port": f"{port.number}/{port.protocol}",
+                                "service": port.service,
+                                "steps": fix.get("steps", []),
+                            }
+                            effort = fix.get("effort", "moderate")
+                            {"quick_win": quick_wins, "architecture": architecture}.get(effort, moderate).append(entry)
+
+                svc_key = (port.service, port.number)
+                if svc_key not in seen_service:
+                    seen_service.add(svc_key)
+                    svc_fix = find_remediation(port, None, db)
+                    if svc_fix:
+                        entry = {
+                            "title": svc_fix.get("title", f"{port.service} hardening"),
+                            "cvss": max((v.cvss for v in port.vulnerabilities), default=0.0),
+                            "port": f"{port.number}/{port.protocol}",
+                            "service": port.service,
+                            "steps": svc_fix.get("steps", []),
+                        }
+                        effort = svc_fix.get("effort", "moderate")
+                        {"quick_win": quick_wins, "architecture": architecture}.get(effort, moderate).append(entry)
+
+    has_remediation = bool(quick_wins or moderate or architecture)
+    remediation_groups = [
+        ("quick", "Quick Wins", sorted(quick_wins, key=lambda e: e["cvss"], reverse=True)),
+        ("moderate", "Moderate Effort", sorted(moderate, key=lambda e: e["cvss"], reverse=True)),
+        ("architecture", "Architecture Changes", sorted(architecture, key=lambda e: e["cvss"], reverse=True)),
+    ]
+
+    # Counts
+    host_count = len([h for h in result.hosts if h.state == "up"])
+    port_count = sum(len([p for p in h.ports if p.state == PortState.OPEN]) for h in result.hosts)
+
+    html = template.render(
+        result=result_dict,
+        all_vulns=all_vulns,
+        remediation_entries=has_remediation,
+        remediation_groups=remediation_groups,
+        host_count=host_count,
+        port_count=port_count,
+        vuln_count=result.total_vulns,
+        version=__version__,
+        generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+    )
+
+    path = Path(output_path)
+    path.write_text(html)
+    console.print(f"\n[green]HTML report exported to:[/green] {path.resolve()}")

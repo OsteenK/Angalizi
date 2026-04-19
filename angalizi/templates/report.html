@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Angalizi Scan Report — {{ result.target }}</title>
+<style>
+  :root {
+    --bg: #0d1117; --surface: #161b22; --border: #30363d;
+    --text: #c9d1d9; --text-dim: #8b949e; --accent: #58a6ff;
+    --red: #f85149; --orange: #d29922; --yellow: #e3b341;
+    --green: #3fb950; --dim: #6e7681;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.6; padding: 2rem; }
+  .container { max-width: 1100px; margin: 0 auto; }
+  h1, h2, h3 { color: #f0f6fc; }
+  h1 { font-size: 1.8rem; margin-bottom: 0.5rem; }
+  h2 { font-size: 1.3rem; margin: 2rem 0 1rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border); }
+  .banner { text-align: center; padding: 2rem; border: 1px solid var(--border);
+    border-radius: 8px; background: var(--surface); margin-bottom: 2rem; }
+  .banner h1 { color: var(--red); }
+  .banner .meta { color: var(--text-dim); font-size: 0.9rem; margin-top: 0.5rem; }
+  .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 1rem; margin-bottom: 2rem; }
+  .stat-card { background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 1.2rem; text-align: center; }
+  .stat-card .value { font-size: 2rem; font-weight: bold; }
+  .stat-card .label { color: var(--text-dim); font-size: 0.85rem; text-transform: uppercase; }
+  .stat-card.vulns .value { color: var(--red); }
+  .stat-card.hosts .value { color: var(--accent); }
+  .stat-card.ports .value { color: var(--green); }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 1.5rem;
+    background: var(--surface); border-radius: 8px; overflow: hidden; }
+  th { background: #1c2128; color: #f0f6fc; text-align: left;
+    padding: 0.75rem 1rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.05em; }
+  td { padding: 0.6rem 1rem; border-top: 1px solid var(--border); font-size: 0.9rem; }
+  tr:hover td { background: #1c2128; }
+  .sev-critical { color: #ff7b72; font-weight: bold; }
+  .sev-high { color: var(--red); }
+  .sev-medium { color: var(--yellow); }
+  .sev-low { color: var(--green); }
+  .sev-info { color: var(--dim); }
+  .remediation-section { margin-top: 2rem; }
+  .fix-group { margin-bottom: 1.5rem; }
+  .fix-group h3 { margin-bottom: 0.5rem; }
+  .fix-group.quick h3 { color: var(--green); }
+  .fix-group.moderate h3 { color: var(--yellow); }
+  .fix-group.architecture h3 { color: var(--red); }
+  .fix-entry { background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; padding: 1rem; margin-bottom: 0.75rem; }
+  .fix-entry .fix-title { font-weight: bold; margin-bottom: 0.5rem; }
+  .fix-entry .fix-meta { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 0.5rem; }
+  .fix-entry ul { padding-left: 1.5rem; }
+  .fix-entry li { margin-bottom: 0.3rem; }
+  .footer { text-align: center; color: var(--dim); font-size: 0.8rem;
+    margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="container">
+
+<div class="banner">
+  <h1>ANGALIZI</h1>
+  <p>Network Vulnerability Scanner Report</p>
+  <div class="meta">
+    Target: <strong>{{ result.target }}</strong> |
+    Profile: {{ result.profile }} |
+    Generated: {{ generated_at }}
+    {% if result.elapsed %} | Duration: {{ result.elapsed }}s{% endif %}
+  </div>
+  {% if result.command %}
+  <div class="meta" style="margin-top: 0.3rem;">Command: <code>{{ result.command }}</code></div>
+  {% endif %}
+</div>
+
+<div class="summary-grid">
+  <div class="stat-card hosts">
+    <div class="value">{{ host_count }}</div>
+    <div class="label">Hosts Up</div>
+  </div>
+  <div class="stat-card ports">
+    <div class="value">{{ port_count }}</div>
+    <div class="label">Open Ports</div>
+  </div>
+  <div class="stat-card vulns">
+    <div class="value">{{ vuln_count }}</div>
+    <div class="label">Vulnerabilities</div>
+  </div>
+</div>
+
+{% if result.hosts %}
+<h2>Discovered Hosts</h2>
+<table>
+  <thead>
+    <tr><th>IP Address</th><th>Hostname</th><th>State</th><th>OS</th><th>Open Ports</th></tr>
+  </thead>
+  <tbody>
+  {% for host in result.hosts %}
+    {% set open_ports = host.ports | selectattr('state', 'equalto', 'open') | list %}
+    <tr>
+      <td><strong>{{ host.ip }}</strong></td>
+      <td>{{ host.hostname or '-' }}</td>
+      <td>{{ host.state }}</td>
+      <td>{{ host.os or '-' }}</td>
+      <td>{{ open_ports | length }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+{% for host in result.hosts %}
+  {% set open_ports = host.ports | selectattr('state', 'equalto', 'open') | list %}
+  {% if open_ports %}
+  <h2>Open Ports — {{ host.ip }}{% if host.hostname %} ({{ host.hostname }}){% endif %}</h2>
+  <table>
+    <thead>
+      <tr><th>Port</th><th>Protocol</th><th>Service</th><th>Version</th><th>Vulns</th></tr>
+    </thead>
+    <tbody>
+    {% for port in open_ports %}
+      <tr>
+        <td><strong>{{ port.number }}</strong></td>
+        <td>{{ port.protocol }}</td>
+        <td>{{ port.service or '-' }}</td>
+        <td>{{ port.version or '-' }}</td>
+        <td>
+          {% if port.vulnerabilities %}
+            <span class="sev-{{ port.max_severity }}">{{ port.vulnerabilities | length }}</span>
+          {% else %}
+            -
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+{% endfor %}
+
+{% if all_vulns %}
+<h2>Vulnerabilities Detected</h2>
+<table>
+  <thead>
+    <tr><th>CVE ID</th><th>CVSS</th><th>Severity</th><th>Port/Service</th><th>Description</th></tr>
+  </thead>
+  <tbody>
+  {% for v in all_vulns %}
+    <tr>
+      <td><a href="{{ v.url }}" target="_blank">{{ v.cve_id }}</a></td>
+      <td class="sev-{{ v.severity }}">{{ '%.1f' | format(v.cvss) if v.cvss > 0 else 'N/A' }}</td>
+      <td class="sev-{{ v.severity }}">{{ v.severity | upper }}</td>
+      <td>{{ v.port_info }}</td>
+      <td>{{ v.description[:120] }}{{ '...' if v.description | length > 120 else '' }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+{% if remediation_entries %}
+<h2>Remediation Report</h2>
+<div class="remediation-section">
+  {% for group_name, group_label, entries in remediation_groups %}
+    {% if entries %}
+    <div class="fix-group {{ group_name }}">
+      <h3>{{ group_label }}</h3>
+      {% for entry in entries %}
+      <div class="fix-entry">
+        <div class="fix-title">{{ entry.title }}</div>
+        <div class="fix-meta">
+          {% if entry.cvss > 0 %}CVSS {{ '%.1f' | format(entry.cvss) }} | {% endif %}
+          Port {{ entry.port }} ({{ entry.service }})
+        </div>
+        <ul>
+          {% for step in entry.steps %}
+          <li>{{ step }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="footer">
+  Generated by Angalizi v{{ version }} | {{ generated_at }}
+</div>
+
+</div>
+</body>
+</html>
